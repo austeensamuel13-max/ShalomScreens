@@ -1,0 +1,9 @@
+.build/
+Release/
+.DS_Store
+*.mcpb
+.swiftpm/
+
+# Blackmagic Desktop Video SDK headers each developer downloads (Vendor/DeckLinkSDK/README.md); never committed.
+Vendor/DeckLinkSDK/include/*
+!Vendor/DeckLinkSDK/include/.gitkeep

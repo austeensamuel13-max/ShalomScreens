@@ -1,0 +1,40 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Churchfront Screens > About, or the commit you built.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 15.2, Mac mini M2
+  - type: textarea
+    id: outputs
+    attributes:
+      label: Outputs involved
+      description: Displays, Blackmagic devices, NDI, or none.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or screenshots
+      description: Leave out anything private, such as addresses on your network or keys.

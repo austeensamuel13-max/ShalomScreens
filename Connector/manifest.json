@@ -1,0 +1,118 @@
+{
+  "manifest_version": "0.3",
+  "name": "churchfront-screens",
+  "display_name": "Churchfront Screens",
+  "version": "0.2.0",
+  "description": "Build Sunday and run the screens in Churchfront Screens by talking to Claude: songs, sermon slides, the service order, looks and live control.",
+  "long_description": "Churchfront Screens must be installed on this Mac. Claude reaches it through a private connection on this computer only; the connector itself sends nothing to other computers. Deleting, starting a stream, and anything that would make a macro or slide send to another device or web address ask for confirmation in Churchfront Screens first. Churchfront Screens is an independent Churchfront project, not affiliated with or endorsed by Renewed Vision; ProPresenter is a trademark of Renewed Vision, LLC.",
+  "author": {
+    "name": "Churchfront",
+    "url": "https://churchfront.com"
+  },
+  "homepage": "https://churchfront.com",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/cuescreens-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/server/cuescreens-mcp",
+      "args": [],
+      "env": {}
+    }
+  },
+  "tools": [
+    {
+      "name": "get_show",
+      "description": "Everything set up in Churchfront Screens and what is live"
+    },
+    {
+      "name": "get_presentation",
+      "description": "The slides of one presentation"
+    },
+    {
+      "name": "search_library",
+      "description": "Find songs and sermons by name or words"
+    },
+    {
+      "name": "create_presentation",
+      "description": "Make a song, sermon, announcement loop or scripture reading"
+    },
+    {
+      "name": "update_presentation",
+      "description": "Change a presentation"
+    },
+    {
+      "name": "delete_presentation",
+      "description": "Move a presentation to the Trash, after the operator confirms in the app"
+    },
+    {
+      "name": "create_playlist",
+      "description": "Make the service order"
+    },
+    {
+      "name": "update_playlist",
+      "description": "Change the service order"
+    },
+    {
+      "name": "set_theme",
+      "description": "Create or change a slide theme"
+    },
+    {
+      "name": "generate_graphic",
+      "description": "Make a graphic with OpenAI, when the church has added an OpenAI key"
+    },
+    {
+      "name": "set_slide_media",
+      "description": "Put a background or video on slides"
+    },
+    {
+      "name": "live",
+      "description": "Run the screens: next, previous, go to the chorus, clear, change look"
+    },
+    {
+      "name": "open",
+      "description": "Show a presentation or playlist on the operator's screen"
+    },
+    {
+      "name": "create_macro",
+      "description": "A button that runs several commands"
+    },
+    {
+      "name": "create_message",
+      "description": "A message for the screens, like a parent page"
+    },
+    {
+      "name": "create_timer",
+      "description": "A countdown or elapsed timer"
+    },
+    {
+      "name": "set_screen",
+      "description": "Add or change an output screen"
+    },
+    {
+      "name": "import_library",
+      "description": "Bring songs over from ProPresenter or lyric files"
+    },
+    {
+      "name": "set_look",
+      "description": "Choose which layers each screen shows"
+    },
+    {
+      "name": "read_document",
+      "description": "Read sermon notes and scripts on this Mac: Pages, Word, PDF, text, or Google Docs"
+    }
+  ],
+  "tools_generated": false,
+  "compatibility": {
+    "claude_desktop": ">=0.10.0",
+    "platforms": [
+      "darwin"
+    ]
+  },
+  "icon": "icon.png",
+  "keywords": [
+    "church",
+    "presentation",
+    "worship",
+    "lyrics"
+  ]
+}

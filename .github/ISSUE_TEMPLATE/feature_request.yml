@@ -1,0 +1,19 @@
+name: Feature request
+description: An idea for Churchfront Screens
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you're trying to do
+      description: The moment in a service or rehearsal where this would help.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+  - type: textarea
+    id: today
+    attributes:
+      label: How you handle it today
