@@ -34,6 +34,25 @@ enum MerlinSelfTest {
             check("unlisted refused", !MerlinBridge.peerAllowed(host: "100.64.0.10", isLocal: false, allowRemote: true, allowedHosts: listed))
             check("ipv4-mapped listed allowed", MerlinBridge.peerAllowed(host: "::ffff:100.64.0.9", isLocal: false, allowRemote: true, allowedHosts: listed))
 
+            // One-click pairing: only tailnet/loopback may knock, only in-window.
+            check("tailnet low edge", MerlinBridge.isTailnetAddress("100.64.0.1"))
+            check("tailnet high edge", MerlinBridge.isTailnetAddress("100.127.255.254"))
+            check("below tailnet refused", !MerlinBridge.isTailnetAddress("100.63.0.1"))
+            check("above tailnet refused", !MerlinBridge.isTailnetAddress("100.128.0.1"))
+            check("lan not tailnet", !MerlinBridge.isTailnetAddress("192.168.1.20"))
+            check("ipv4-mapped tailnet", MerlinBridge.isTailnetAddress("::ffff:100.64.0.9"))
+            check("tailnet ipv6", MerlinBridge.isTailnetAddress("fd7a:115c:a1e0::1"))
+            check("garbage not tailnet", !MerlinBridge.isTailnetAddress("100.64.0"))
+            check("pair in window tailnet", MerlinBridge.pairingPeerAllowed(host: "100.64.0.9", windowOpen: true))
+            check("pair in window loopback", MerlinBridge.pairingPeerAllowed(host: "127.0.0.1", windowOpen: true))
+            check("pair outside window refused", !MerlinBridge.pairingPeerAllowed(host: "100.64.0.9", windowOpen: false))
+            check("pair lan refused in window", !MerlinBridge.pairingPeerAllowed(host: "192.168.1.20", windowOpen: true))
+            // Accept appends Merlin's address, keeps existing entries, no dupes.
+            check("pairing appends peer", MerlinBridge.allowedHostsAfterPairing(["192.168.1.20"], peer: "100.64.0.9") == ["192.168.1.20", "100.64.0.9"])
+            check("pairing keeps blank start", MerlinBridge.allowedHostsAfterPairing([], peer: "100.64.0.9") == ["100.64.0.9"])
+            check("pairing no duplicate", MerlinBridge.allowedHostsAfterPairing(["100.64.0.9"], peer: "::ffff:100.64.0.9") == ["100.64.0.9"])
+            check("pairing loopback not listed", MerlinBridge.allowedHostsAfterPairing([], peer: "127.0.0.1") == [])
+
             // Confirmation questions and instructions name Merlin; Claude's are untouched.
             check("question names Merlin", MerlinBridge.merlinQuestion("Let Claude delete it?") == "Let Merlin delete it?")
             check("merlin instructions name the fork", MerlinBridge.instructions.contains("Shalom Screens"))

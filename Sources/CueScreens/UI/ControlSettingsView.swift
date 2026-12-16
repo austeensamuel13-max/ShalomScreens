@@ -203,7 +203,7 @@ struct ControlSettingsView: View {
             port("HTTP and phone remote", \.httpEnabled, \.httpPort)
             port("Presentation API (for apps built to drive ProPresenter's published API)", \.proPresenterAPIEnabled, \.proPresenterAPIPort)
             port("Merlin (Muse) over Tailscale", \.merlinEnabled, \.merlinPort)
-            Text("Merlin gets the same assistant tools as Claude, from another computer. It needs \"Accept control from other computers\" on, its Tailscale address listed, and the pairing token from Setup > Network > Merlin.")
+            Text("Merlin gets the same assistant tools as Claude, from another computer. Connect it with Add to Merlin in Setup > Network > Merlin: one click, then Accept the alert when Merlin knocks from Tailscale.")
                 .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Text("Remote password").foregroundStyle(Signal.inkMuted).frame(width: 140, alignment: .leading)

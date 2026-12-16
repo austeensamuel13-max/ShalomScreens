@@ -18,6 +18,11 @@ final class Connector {
         /// Who is asking ("Claude" through the connector, "Merlin" over
         /// Tailscale), named in the alert title.
         var asker = "Claude"
+        /// Alert title and button labels. Defaults are Claude's, unchanged;
+        /// Merlin pairing asks "Merlin is asking to connect", Accept/Decline.
+        var title: String?
+        var allowLabel = "Allow"
+        var declineLabel = "Don't allow"
         var answer: (Bool) -> Void
     }
 
@@ -27,12 +32,14 @@ final class Connector {
     /// Asks the operator before Claude (or Merlin, asker: "Merlin") does something
     /// that can't be undone (deleting, say). Brings the app forward so the question
     /// is seen; a newer question answers the older no.
-    func confirm(_ question: String, asker: String = "Claude") async -> Bool {
+    func confirm(_ question: String, asker: String = "Claude", title: String? = nil,
+                 allowLabel: String = "Allow", declineLabel: String = "Don't allow") async -> Bool {
         if let pending = confirmation { pending.answer(false); confirmation = nil }
         NSApp.activate(ignoringOtherApps: true)
         NSApp.requestUserAttention(.criticalRequest)
         return await withCheckedContinuation { cont in
-            confirmation = Confirmation(question: question, asker: asker) { ok in cont.resume(returning: ok) }
+            confirmation = Confirmation(question: question, asker: asker, title: title,
+                                        allowLabel: allowLabel, declineLabel: declineLabel) { ok in cont.resume(returning: ok) }
         }
     }
 
@@ -139,11 +146,11 @@ extension View {
 private struct ConnectorConfirmations: ViewModifier {
     @State private var connector = Connector.shared
     func body(content: Content) -> some View {
-        content.alert("\(connector.confirmation?.asker ?? "Claude") is asking", isPresented: Binding(get: { connector.confirmation != nil },
+        content.alert(connector.confirmation?.title ?? "\(connector.confirmation?.asker ?? "Claude") is asking", isPresented: Binding(get: { connector.confirmation != nil },
                                                                 set: { if !$0, connector.confirmation != nil { connector.answer(false) } }),
-                      presenting: connector.confirmation) { _ in
-            Button("Allow") { connector.answer(true) }
-            Button("Don't allow", role: .cancel) { connector.answer(false) }
+                      presenting: connector.confirmation) { c in
+            Button(c.allowLabel) { connector.answer(true) }
+            Button(c.declineLabel, role: .cancel) { connector.answer(false) }
         } message: { c in
             Text(c.question)
         }

@@ -18,6 +18,16 @@ import Observation
 /// AssistantTools, so Merlin gets exactly the tools Claude gets:
 ///   {"token": "...", "op": "list"}                          -> {"tools": [...], "instructions": "..."}
 ///   {"token": "...", "op": "call", "name": "...", "input": {...}} -> {"text": "...", "isError": false}
+///
+/// One-click pairing ("Add to Merlin" in Setup, like Add to Claude): the
+/// button opens a five-minute window. Inside it only, an unauthenticated
+/// {"type": "pair", "name": "Merlin"} from a Tailscale-range (100.64.0.0/10)
+/// or loopback peer asks the operator on this Mac to Accept or Decline,
+/// naming the peer address. Accept rotates the token, lists the peer in
+/// Allowed addresses, and returns the token on that connection. Outside the
+/// window a pair request is refused like any unauthenticated request, and
+/// one attempt (accepted, declined, or timed out) closes the window. The
+/// manual token/allowlist route in Setup keeps working as the fallback.
 @MainActor
 @Observable
 final class MerlinBridge {
@@ -27,10 +37,25 @@ final class MerlinBridge {
     private(set) var status = "Off"
     /// The last tool Merlin called, for Setup.
     private(set) var lastTool: String?
+    /// Seconds left in the Add to Merlin pairing window, nil when closed.
+    private(set) var pairingSecondsLeft: Int?
+    /// The pairing outcome in plain words ("Merlin paired from 100.x…"),
+    /// for Setup. Never contains the token.
+    private(set) var pairingMessage: String?
 
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var listeningPort = 0
     @ObservationIgnored private var connections: [ObjectIdentifier: NWConnection] = [:]
+    /// Connections let in only to pair (not yet listed/authenticated): they
+    /// may send one pair request and nothing else.
+    @ObservationIgnored private var pairingOnly: Set<ObjectIdentifier> = []
+    @ObservationIgnored private var pairingDeadline: Date?
+    @ObservationIgnored private var pairingTimer: Task<Void, Never>?
+    /// A pair alert is on screen; a second pair request is refused meanwhile.
+    @ObservationIgnored private var pairingAsking = false
+
+    /// How long Add to Merlin waits for Merlin to knock.
+    static let pairingWindowSeconds = 300
     // The access settings as last applied, so open connections can be
     // re-judged when the operator narrows them.
     @ObservationIgnored private var allowRemote = false
@@ -54,10 +79,18 @@ final class MerlinBridge {
     /// A fresh token; the old one stops working at once, open lines included.
     @discardableResult
     func regenerateToken() -> String {
+        rotateToken(except: nil)
+    }
+
+    /// Rotates the token, closing every open line but `keep` (the pairing
+    /// connection the new token is about to be returned on).
+    @discardableResult
+    private func rotateToken(except keep: NWConnection?) -> String {
         let t = Self.randomToken()
         Keychain.set(Keychain.merlin, t)
-        for c in connections.values { c.cancel() }
-        connections = [:]
+        for c in connections.values where c !== keep { c.cancel() }
+        connections = connections.filter { $0.value === keep }
+        pairingOnly = pairingOnly.filter { connections[$0] != nil }
         Live.shared.log("Merlin: pairing token regenerated")
         return t
     }
@@ -99,6 +132,92 @@ final class MerlinBridge {
             && Self.peerAllowed(host: h, isLocal: isLocal, allowRemote: allowRemote, allowedHosts: allowedHosts)
     }
 
+    /// The peer's address as Setup shows it, or nil for a non-address endpoint.
+    private func peerHost(_ c: NWConnection) -> String? {
+        guard case .hostPort(let host, _) = c.endpoint else { return nil }
+        return NetAccess.normal("\(host)")
+    }
+
+    // MARK: One-click pairing rules (pure, self-tested)
+
+    /// Tailscale hands out 100.64.0.0/10 (100.64.x.x–100.127.x.x), plus the
+    /// fd7a:115c:a1e0::/48 IPv6 range. Only such peers (or loopback) may even
+    /// ask to pair; a LAN or internet address never reaches the alert.
+    static func isTailnetAddress(_ raw: String) -> Bool {
+        let h = NetAccess.normal(raw)
+        if h.hasPrefix("fd7a:115c:a1e0:") || h == "fd7a:115c:a1e0::1" { return true }
+        let parts = h.split(separator: ".")
+        guard parts.count == 4, let a = Int(parts[0]), let b = Int(parts[1]),
+              parts.allSatisfy({ Int($0) != nil && (0...255).contains(Int($0)!) }) else { return false }
+        return a == 100 && (64...127).contains(b)
+    }
+
+    /// Who may knock during the pairing window: window open AND (loopback or
+    /// tailnet). Outside the window nobody pairs, whatever the address.
+    static func pairingPeerAllowed(host: String, windowOpen: Bool) -> Bool {
+        windowOpen && (NetAccess.isLoopback(host) || isTailnetAddress(host))
+    }
+
+    /// The allowed-address list after a successful pairing: Merlin's address
+    /// appended, existing entries kept (never silently wiped), no duplicate,
+    /// and loopback never added (this Mac is always allowed anyway).
+    static func allowedHostsAfterPairing(_ existing: [String], peer: String) -> [String] {
+        let p = NetAccess.normal(peer)
+        guard !p.isEmpty, !NetAccess.isLoopback(p) else { return existing }
+        guard !existing.map(NetAccess.normal).contains(p) else { return existing }
+        return existing + [p]
+    }
+
+    // MARK: The pairing window (Add to Merlin)
+
+    var pairingWindowOpen: Bool {
+        guard let pairingDeadline else { return false }
+        return Date() < pairingDeadline
+    }
+
+    /// Opens the window. Setup's Add to Merlin button first turns on remote
+    /// control and this bridge; the countdown shows in Setup until Merlin
+    /// pairs, the operator cancels, or five minutes pass.
+    func beginPairing() {
+        pairingMessage = nil
+        pairingDeadline = Date().addingTimeInterval(TimeInterval(Self.pairingWindowSeconds))
+        pairingSecondsLeft = Self.pairingWindowSeconds
+        setStatus("Waiting for Merlin to pair…")
+        Live.shared.log("Merlin: pairing window open for \(Self.pairingWindowSeconds / 60) minutes")
+        pairingTimer?.cancel()
+        pairingTimer = Task { @MainActor [weak self] in
+            while let self, let deadline = self.pairingDeadline {
+                let left = Int(deadline.timeIntervalSinceNow.rounded())
+                if left <= 0 { self.closePairingWindow(message: "Pairing timed out. Click Add to Merlin to try again."); return }
+                self.pairingSecondsLeft = left
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if Task.isCancelled { return }
+            }
+        }
+    }
+
+    /// Cancel from Setup. A pair alert already on screen still resolves, but
+    /// Accept after the window closes is refused as timed out.
+    func cancelPairing() {
+        closePairingWindow(message: "Pairing cancelled.")
+    }
+
+    private func closePairingWindow(message: String?) {
+        guard pairingDeadline != nil else { return }
+        pairingDeadline = nil
+        pairingSecondsLeft = nil
+        pairingTimer?.cancel()
+        pairingTimer = nil
+        if let message { pairingMessage = message }
+        // Pairing-only lines have nothing left to say, unless an alert is up:
+        // that line still needs its answer (declined / timed out) delivered.
+        if !pairingAsking {
+            for id in pairingOnly { connections[id]?.cancel(); connections.removeValue(forKey: id) }
+            pairingOnly = []
+        }
+        if listener != nil { setStatus(listeningStatus(listeningPort)) }
+    }
+
     // MARK: Start and stop, from the control settings
 
     /// Called whenever the control settings are applied or edited. Cheap to
@@ -107,7 +226,10 @@ final class MerlinBridge {
         allowRemote = c.allowRemoteControl
         allowedHosts = c.allowedHosts
         // Narrowing who may connect ends sessions that are already open.
-        for conn in Array(connections.values) where !peerAllowed(conn) {
+        // Pairing-only lines are exempt while the window is open: they are
+        // not listed yet, that is the point of pairing.
+        for conn in Array(connections.values)
+        where !peerAllowed(conn) && !(pairingWindowOpen && pairingOnly.contains(ObjectIdentifier(conn))) {
             Live.shared.log("Merlin: closed a connection the access settings no longer allow")
             conn.cancel()
             connections.removeValue(forKey: ObjectIdentifier(conn))
@@ -119,13 +241,17 @@ final class MerlinBridge {
                 .allSatisfy({ env[$0] == nil }) else { return }
         _ = Self.pairingToken()   // so Setup can show it and Merlin can pair
         if listener != nil, listeningPort == c.merlinPort {
-            setStatus(listeningStatus(c.merlinPort))
+            if !pairingWindowOpen { setStatus(listeningStatus(c.merlinPort)) }
             return
         }
         start(port: c.merlinPort)
     }
 
     func stop() {
+        pairingDeadline = nil
+        pairingSecondsLeft = nil
+        pairingTimer?.cancel()
+        pairingTimer = nil
         listener?.stateUpdateHandler = nil
         listener?.newConnectionHandler = nil
         listener?.cancel()
@@ -133,6 +259,7 @@ final class MerlinBridge {
         listeningPort = 0
         for c in connections.values { c.cancel() }
         connections = [:]
+        pairingOnly = []
         setStatus("Off")
     }
 
@@ -167,7 +294,7 @@ final class MerlinBridge {
                 guard let self, let l, self.listener === l else { return }
                 switch state {
                 case .ready:
-                    self.setStatus(self.listeningStatus(port))
+                    if !self.pairingWindowOpen { self.setStatus(self.listeningStatus(port)) }
                     Live.shared.log("Merlin: listening on port \(port)")
                 case .failed(let err):
                     self.setStatus("Could not listen on \(port): \(err.localizedDescription)")
@@ -196,11 +323,18 @@ final class MerlinBridge {
 
     private func accept(_ c: NWConnection) {
         // Judged before a byte is read, like every other network service,
-        // plus Merlin's stricter listed-address rule.
-        guard peerAllowed(c) else {
-            Live.shared.log("Merlin: refused a connection that is not a listed address")
-            c.cancel()
-            return
+        // plus Merlin's stricter listed-address rule. The one exception is
+        // the pairing window: a tailnet/loopback peer may connect to ask,
+        // and that line can do nothing but pair (see handle).
+        if !peerAllowed(c) {
+            guard let host = peerHost(c),
+                  Self.pairingPeerAllowed(host: host, windowOpen: pairingWindowOpen) else {
+                Live.shared.log("Merlin: refused a connection that is not a listed address")
+                c.cancel()
+                return
+            }
+            pairingOnly.insert(ObjectIdentifier(c))
+            Live.shared.log("Merlin: pairing request connection from \(host)")
         }
         connections[ObjectIdentifier(c)] = c
         c.stateUpdateHandler = { [weak self] state in
@@ -214,6 +348,7 @@ final class MerlinBridge {
     private func forget(_ c: NWConnection) {
         c.stateUpdateHandler = nil   // the handler captures the connection
         connections.removeValue(forKey: ObjectIdentifier(c))
+        pairingOnly.remove(ObjectIdentifier(c))
     }
 
     private func receive(_ c: NWConnection, buffer: Data) {
@@ -234,10 +369,22 @@ final class MerlinBridge {
     }
 
     private func handle(_ line: Data, on c: NWConnection) async {
+        let req = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
+        // Pairing is the only unauthenticated request, and only in-window.
+        if let req, (req["type"] as? String) == "pair" || (req["op"] as? String) == "pair" {
+            await handlePair(req, on: c)
+            return
+        }
+        if pairingOnly.contains(ObjectIdentifier(c)) {
+            // Let in to pair, tried something else: refused and closed.
+            Live.shared.log("Merlin: refused a non-pairing request on a pairing connection")
+            send(["error": "not authorized"], on: c, closeAfter: true)
+            return
+        }
         var reply: [String: Any]
         // Read fresh each request, so regenerating in Setup takes effect at once.
         let expected = Keychain.get(Keychain.merlin) ?? ""
-        if let req = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+        if let req,
            let t = req["token"] as? String, Self.tokenMatches(t, expected) {
             switch req["op"] as? String {
             case "list":
@@ -260,9 +407,66 @@ final class MerlinBridge {
             Live.shared.log("Merlin: refused a request with a wrong pairing token")
             reply = ["error": "not authorized"]
         }
+        send(reply, on: c)
+    }
+
+    private func send(_ reply: [String: Any], on c: NWConnection, closeAfter: Bool = false) {
         var out = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)
         out.append(0x0A)
-        c.send(content: out, completion: .contentProcessed { _ in })
+        c.send(content: out, completion: .contentProcessed { [weak self] _ in
+            guard closeAfter else { return }
+            Task { @MainActor in
+                c.cancel()
+                self?.forget(c)
+            }
+        })
+    }
+
+    /// One pairing attempt: alert the operator, and on Accept hand Merlin a
+    /// fresh token and list its address. The window closes whatever happens.
+    private func handlePair(_ req: [String: Any], on c: NWConnection) async {
+        let host = peerHost(c) ?? ""
+        guard Self.pairingPeerAllowed(host: host, windowOpen: pairingWindowOpen), !pairingAsking else {
+            Live.shared.log("Merlin: refused a pairing request outside the pairing window")
+            send(["error": "pairing not open"], on: c, closeAfter: pairingOnly.contains(ObjectIdentifier(c)))
+            return
+        }
+        pairingAsking = true
+        // The request's self-chosen name is not trusted in the alert.
+        let accepted = await Connector.shared.confirm(
+            "Merlin at \(host) wants to connect to Shalom Screens with the same assistant tools Claude has. "
+                + "Accepting lists \(host) in Allowed addresses and gives Merlin a fresh pairing token.",
+            asker: "Merlin", title: "Merlin is asking to connect",
+            allowLabel: "Accept", declineLabel: "Decline")
+        pairingAsking = false
+        guard accepted else {
+            Live.shared.log("Merlin: pairing from \(host) declined on this Mac")
+            pairingOnly.remove(ObjectIdentifier(c))   // so closing the window doesn't cut the reply
+            closePairingWindow(message: "Pairing declined.")
+            send(["error": "pairing declined"], on: c, closeAfter: true)
+            return
+        }
+        guard pairingWindowOpen else {
+            Live.shared.log("Merlin: pairing from \(host) accepted after the window closed; refused")
+            pairingOnly.remove(ObjectIdentifier(c))
+            closePairingWindow(message: "Pairing timed out. Click Add to Merlin to try again.")
+            send(["error": "pairing timed out"], on: c, closeAfter: true)
+            return
+        }
+        // List the peer (appended, existing entries kept), make sure the
+        // doors this pairing needs stay on, and persist through the store.
+        Store.shared.editShow { show in
+            show.control.allowRemoteControl = true
+            show.control.merlinEnabled = true
+            show.control.allowedHosts = Self.allowedHostsAfterPairing(show.control.allowedHosts, peer: host)
+        }
+        pairingOnly.remove(ObjectIdentifier(c))   // a normal line from here on
+        let token = rotateToken(except: c)
+        closePairingWindow(message: "Merlin paired from \(host).")
+        ControlServices.shared.settingsChanged()
+        Live.shared.log("Merlin: paired from \(host); address listed, token rotated")
+        // The token travels only on this connection; it is never logged.
+        send(["type": "paired", "token": token, "port": listeningPort], on: c)
     }
 
     /// The tools' confirmation questions name Claude (they were written for

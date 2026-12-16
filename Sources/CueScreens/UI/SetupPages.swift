@@ -648,29 +648,65 @@ struct NetworkPage: View {
         }
         .onChange(of: store.show.control) { services.settingsChanged() }
         .onChange(of: pick) { if pick == "Merlin" { merlinToken = MerlinBridge.pairingToken(); merlinCopied = false } }
+        // Pairing rotates the token; keep the manual-fallback display honest.
+        .onChange(of: merlin.pairingMessage) { merlinToken = MerlinBridge.pairingToken(); merlinCopied = false }
     }
 
     private func bind<T>(_ kp: WritableKeyPath<ControlSettings, T>) -> Binding<T> {
         Binding(get: { store.show.control[keyPath: kp] }, set: { v in store.editShow { $0.control[keyPath: kp] = v } })
     }
 
-    /// Merlin pairing: the token lives in this Mac's Keychain; Merlin needs it
-    /// plus this Mac's Tailscale address, and its own address listed above.
+    /// Add to Merlin: everything the manual route made the operator do,
+    /// minus the copying. Settings first (listener up), then the window.
+    private func addToMerlin() {
+        store.editShow { show in
+            show.control.allowRemoteControl = true
+            show.control.merlinEnabled = true
+            if !(1...65535).contains(show.control.merlinPort) { show.control.merlinPort = 57135 }
+        }
+        services.settingsChanged()
+        merlin.beginPairing()
+    }
+
+    /// Merlin pairing, one click like Add to Claude: the button turns on
+    /// remote control and the bridge and opens a five-minute window; Merlin
+    /// knocks from Tailscale, the operator Accepts the alert naming its
+    /// address, and the token + allowed-address listing happen by themselves.
+    /// The manual token below stays as the fallback.
     @ViewBuilder private var merlinInspector: some View {
         let c = store.show.control
         VStack(alignment: .leading, spacing: 10) {
             FieldRow("Status") { Text(merlin.status).font(Signal.sans(12)).fixedSize(horizontal: false, vertical: true) }
             if let last = merlin.lastTool { FieldRow("Last tool") { Text(last).font(Signal.mono(12)) } }
         }
-        if !c.allowRemoteControl {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel("Connect Merlin")
+            if let left = merlin.pairingSecondsLeft {
+                HStack(spacing: 8) {
+                    Text("Waiting for Merlin… \(left / 60):\(String(format: "%02d", left % 60))")
+                        .font(Signal.sans(12, .semibold))
+                    Button("Cancel") { merlin.cancelPairing() }
+                }
+                Text("Merlin has five minutes to knock from Tailscale. You'll get an Accept / Decline alert naming its address; nothing connects without your Accept.")
+                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
+            } else {
+                PillButton(title: "Add to Merlin", prominent: true, height: Signal.controlMD) { addToMerlin() }
+                Text("Turns on \"Accept control from other computers\" and Merlin, then waits five minutes for Merlin to connect from Tailscale. You Accept the alert; the token and allowed address are set up for you. Claude keeps working either way.")
+                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
+            }
+            if let message = merlin.pairingMessage {
+                Text(message).font(Signal.sans(11)).foregroundStyle(Signal.inkMuted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if merlin.pairingSecondsLeft == nil, !c.allowRemoteControl {
             Notice(tone: .warning, title: "Merlin can't reach this Mac yet",
-                   text: "Turn on \"Accept control from other computers\" above, then list only Merlin's Tailscale address (its 100.x address).")
-        } else if c.allowedHosts.isEmpty {
+                   text: "Click Add to Merlin above, or turn on \"Accept control from other computers\" and list only Merlin's Tailscale address (its 100.x address).")
+        } else if merlin.pairingSecondsLeft == nil, c.allowedHosts.isEmpty {
             Notice(tone: .warning, title: "No allowed addresses listed",
-                   text: "Merlin is refused while the allowed-address list is blank. List only Merlin's Tailscale address (its 100.x address) above; a blank list is not accepted for Merlin.")
+                   text: "Merlin is refused while the allowed-address list is blank. Click Add to Merlin above to list it automatically, or list only Merlin's Tailscale address (its 100.x address); a blank list is not accepted for Merlin.")
         }
         VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("Pairing token")
+            SectionLabel("Pairing token (manual fallback)")
             Text(merlinToken.isEmpty ? "…" : merlinToken)
                 .font(Signal.mono(11)).textSelection(.enabled).lineLimit(2)
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading)
@@ -686,7 +722,7 @@ struct NetworkPage: View {
                     merlinCopied = false
                 }
             }
-            Text("Give Merlin this token and this Mac's Tailscale address (its 100.x address). Regenerating invalidates the old token at once. Claude keeps working either way.")
+            Text("Only needed for manual pairing: give Merlin this token and this Mac's Tailscale address (its 100.x address), with Merlin's address listed above. Add to Merlin does all of this for you. Regenerating invalidates the old token at once.")
                 .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { if merlinToken.isEmpty { merlinToken = MerlinBridge.pairingToken() } }

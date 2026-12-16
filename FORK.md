@@ -21,8 +21,15 @@ Churchfront, and the Churchfront name and logo are not used as its brand.
 - **Display name.** The app shows as "Shalom Screens" (Info.plist display
   name, window titles, `Tools/make_app.sh` output) with the IPC Shalom
   dove icon.
-- **Setup UI** for Merlin pairing (token copy/regenerate, warnings,
-  status), in the upstream style.
+- **Setup UI** for Merlin pairing, in the upstream style. v2 adds
+  **Add to Merlin**, one-click pairing like Add to Claude: the button
+  turns on remote control and the bridge and opens a five-minute window;
+  a pair request from a Tailscale-range or loopback peer alerts the
+  operator to Accept or Decline, naming the peer address. Accept rotates
+  the token, appends the peer to Allowed addresses (existing entries
+  kept), and returns the token on that connection. Outside the window,
+  pair requests are refused. Manual token copy/regenerate and allowlist
+  editing remain as the fallback.
 
 ## What deliberately did not change
 
