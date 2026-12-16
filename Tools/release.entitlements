@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Cameras and capture cards as video inputs. -->
+  <key>com.apple.security.device.camera</key><true/>
+  <!-- The microphone button and recording or streaming sound. -->
+  <key>com.apple.security.device.audio-input</key><true/>
+  <!-- NDIBridge loads the NDI runtime from NDI Tools, and DeckLink loads
+       Blackmagic's framework: both are signed by other teams. -->
+  <key>com.apple.security.cs.disable-library-validation</key><true/>
+</dict>
+</plist>
