@@ -1,0 +1,56 @@
+name: Shalom Screens build
+
+# Builds the finished Shalom Screens.app on a GitHub macOS runner and
+# uploads it as a downloadable artifact, so no local Xcode is needed.
+on:
+  workflow_dispatch:
+  push:
+    branches: [shalom-screens, main]
+
+permissions:
+  contents: write
+
+jobs:
+  build-app:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore dove icon
+        # The .icns is committed base64-encoded so the fork can be pushed
+        # through text-only tooling; decode it back before building.
+        run: |
+          if [ -f Resources/AppIcon.icns.b64 ]; then
+            base64 -D -i Resources/AppIcon.icns.b64 -o Resources/AppIcon.icns
+          fi
+          # KJV.json (4.2 MB) is committed as base64 parts for the same reason.
+          if [ ! -f Resources/Bibles/KJV.json ] && ls Resources/Bibles/KJV.json.b64.part* >/dev/null 2>&1; then
+            cat Resources/Bibles/KJV.json.b64.part* | base64 -D -o Resources/Bibles/KJV.json
+          fi
+      - name: Swift version
+        run: |
+          xcodebuild -version
+          swift --version
+          xcrun --show-sdk-version
+      - name: Debug build (with self-tests compiled in)
+        run: swift build
+      - name: Release app bundle
+        run: zsh Tools/make_app.sh release
+      - name: Zip the app
+        run: ditto -c -k --keepParent "Release/Shalom Screens.app" "Shalom-Screens-app.zip"
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shalom-Screens-app
+          path: Shalom-Screens-app.zip
+          if-no-files-found: error
+      - name: Publish app to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view shalom-screens-build >/dev/null 2>&1; then
+            gh release upload shalom-screens-build Shalom-Screens-app.zip --clobber
+          else
+            gh release create shalom-screens-build Shalom-Screens-app.zip \
+              --title "Shalom Screens build" \
+              --notes "Compiled Shalom Screens.app (ad-hoc signed, not notarized). Unzip, move to Applications, Open Anyway once if macOS blocks it."
+          fi
