@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Shalom Screens</string>
+	<key>CFBundleExecutable</key>
+	<string>CueScreens</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.churchfront.cuescreens</string>
+	<key>CFBundleName</key>
+	<string>Shalom Screens</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.2.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_cuescreens._tcp</string>
+		<string>_cfsync._tcp</string>
+		<string>_cfplayback._tcp</string>
+		<string>_cfplaybacklib._tcp</string>
+		<string>_ndi._tcp</string>
+		<string>_cfscreen._tcp</string>
+		<string>_cfshow._tcp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Shalom Screens shows your cameras and capture cards on the screens when you choose them as a video input.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Shalom Screens listens for RossTalk, TCP, UDP, OSC and remote control from your switcher, Stream Deck and phones, and sends commands to your other gear.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Shalom Screens listens while you hold the microphone button, so you can run the service by voice, and records or streams sound from the audio input you choose.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Your words are turned into commands on this Mac while you hold the microphone button.</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Shalom Screens song section</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.churchfront.cuescreens.section</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Shalom Screens slide</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.churchfront.cuescreens.slide</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Shalom Screens command</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.churchfront.cuescreens.command</string>
+		</dict>
+	</array>
+</dict>
+</plist>
